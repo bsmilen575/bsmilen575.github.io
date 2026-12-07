@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>P. Sinha paper implementation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#ffffff;color:#222520;font:15px "Helvetica Neue",Arial,sans-serif}main{max-width:1260px;margin:auto;padding:28px 4vw 50px}h1,h2{font-family:Georgia,serif;font-weight:normal}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.045em;border-bottom:2px solid;padding-bottom:14px;margin:0 0 18px}h2{font-size:23px;margin:0 0 9px}.views,.controls{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:18px}.controls{grid-template-columns:repeat(3,1fr);border-block:1px solid #adaea4;padding:14px 0}.controls h2{font:600 15px Arial,sans-serif}svg{display:block;width:100%;background:#ffffff;border:1px solid #bdbfb4;margin-bottom:6px}small{display:block;color:#53574e;line-height:1.5;margin-top:5px}label{display:inline-flex;align-items:center;gap:4px;margin:2px 6px 4px 0}input,textarea,select,button{font:inherit;color:inherit;background:#ffffff;border:1px solid #a6a89f;border-radius:2px;padding:5px}input{width:65px;font-family:monospace}button{padding:6px 12px;cursor:pointer}button:hover{background:#e6e7df}details{margin-top:18px;border-top:1px solid #adaea4;padding-top:10px;overflow:auto}summary{cursor:pointer;font-weight:600}textarea{display:block;width:100%;height:105px;font:14px monospace}table{border-collapse:collapse;font:14px monospace}td,th{text-align:right;padding:6px 14px;border-bottom:1px solid #d9dacf}pre{line-height:1.5}#msg{color:#882e20}#readout{display:flex;flex-wrap:wrap;gap:18px 5vw;align-items:flex-start;margin-top:14px}caption{text-align:left;padding-bottom:6px}figure{margin:0}figcaption,caption{font:italic 16px Georgia,serif}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #285494}@media(max-width:720px){.views,.controls{grid-template-columns:1fr}.views,.controls{gap:14px}td,th{padding:5px 7px}}
+</style><main><h1>P. Sinha paper implementation</h1><p><a href="index.html" style="color:#224d83">Explore 3D objects from 2D cast shadows model →</a></p><div class="views"><article><h2>Object space</h2><svg id="scene" viewBox="-220 -150 440 300" aria-label="Oblique view of wireframes"></svg><small>Dashed gray = input pose &nbsp; · &nbsp; Solid blue = transformed pose</small></article><article><h2>Image plane</h2><svg id="plane" viewBox="-220 -150 440 300" aria-label="Camera projection"></svg><small>Camera at (0, 0, d), looking along −Z. Image coordinates increase right and up.</small></article></div>
+<div class="controls"><section><h2>Rotation · degrees</h2><div id="angles"></div><small>World axes applied X, then Y, then Z.</small></section><section><h2>Translation · units</h2><div id="offsets"></div><select id="order" aria-label="Transformation order"><option>Rotate → translate</option><option>Translate → rotate</option></select></section><section><h2>Camera</h2><select id="mode" aria-label="Projection type"><option>Orthographic</option><option>Perspective</option></select><label>d <input id="dist" type="number" min=".1" step="any" value="8"></label><small>Perspective focal length 6 units. Near depth 0.1.</small></section></div>
+<button id="play">Animate Y rotation</button> <button id="reset">Reset pose</button> <span id="msg" role="status"></span>
+<details><summary>Wireframe input</summary><p>Enter JSON with vertices [x,y,z] and edges [start,end] using zero-based vertex indices.</p><textarea id="data" aria-label="Wireframe JSON"></textarea><button id="apply">Apply wireframe</button></details>
+<details open><summary>Transformation matrix and coordinates</summary><div id="readout"><figure><figcaption>Homogeneous transform</figcaption><pre id="matrix"></pre></figure><table><caption>Transformed and projected vertices</caption><thead><tr><th>Vertex</th><th>X′</th><th>Y′</th><th>Z′</th><th>u</th><th>v</th></tr></thead><tbody id="rows"></tbody></table></div><p id="formula"></p></details></main>
+<script>
+const el=id=>document.getElementById(id);
+let mesh={vertices:[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],edges:[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]};
+el('data').value=JSON.stringify(mesh,null,0);
+const defaults=[15,30,0,1,.5,0];
+const inputs=defaults.map((v,i)=>{
+ const label=document.createElement('label'), input=document.createElement('input');
+ label.textContent='XYZ'[i%3];input.type='number';input.step='any';input.value=v;
+ input.setAttribute('aria-label',(i<3?'Rotation ':'Translation ')+label.textContent);
+ label.append(input);el(i<3?'angles':'offsets').append(label);return input;
+});
+function rotate([x,y,z],[a,b,c]){
+ const C=Math.cos,S=Math.sin;
+ [y,z]=[C(a)*y-S(a)*z,S(a)*y+C(a)*z];
+ [x,z]=[C(b)*x+S(b)*z,-S(b)*x+C(b)*z];
+ return [C(c)*x-S(c)*y,S(c)*x+C(c)*y,z];
+}
+const add=(p,t)=>p.map((x,i)=>x+t[i]);
+const near=.1;
+function clip(a,b,d){
+ const limit=d-near;
+ if(a[2]>limit && b[2]>limit)return null;
+ function cut(p,q){const k=(limit-p[2])/(q[2]-p[2]);return [p[0]+k*(q[0]-p[0]),p[1]+k*(q[1]-p[1]),limit]}
+ return [a[2]>limit?cut(a,b):a,b[2]>limit?cut(b,a):b];
+}
+function draw(id,groups){
+ const pts=groups.flatMap(g=>g.lines.flat().concat(g.points));
+ let scale=34;
+ for(const [x,y] of pts)scale=Math.min(scale,200/(Math.abs(x)||1),130/(Math.abs(y)||1));
+ const path=(a,b,color,dash='')=>'<line x1="'+a[0]*scale+'" y1="'+(-a[1]*scale)+'" x2="'+b[0]*scale+'" y2="'+(-b[1]*scale)+'" stroke="'+color+'" stroke-width="1.7" stroke-dasharray="'+dash+'"/>';
+ let svg='<path d="M-220 0H220 M0 -150V150" stroke="#d5d7cf"/>';
+ if(id==='plane'){
+ const step=10**Math.ceil(Math.log10(25/scale));
+ for(let i=-Math.floor(215/(step*scale));i<=Math.floor(215/(step*scale));i++){
+ const val=i*step,pos=val*scale;
+ svg+='<path d="M'+pos+' -3v6" stroke="#7a7c74"/><text x="'+(pos+3)+'" y="14" font-size="8" fill="#555">'+val+'</text>';
+ }
+ svg+='<text x="210" y="-6" font-size="11">u</text><text x="5" y="-137" font-size="11">v</text>';
+ }
+ for(const g of groups){
+ for(const [a,b] of g.lines)svg+=path(a,b,g.color,g.dash);
+ for(const [x,y] of g.points)svg+='<circle cx="'+x*scale+'" cy="'+(-y*scale)+'" r="2.5" fill="'+g.color+'"/>';
+ }
+ el(id).innerHTML=svg+'<circle r="3" fill="#343832"/>';
+}
+function render(){
+ const values=inputs.map(n=>n.valueAsNumber),d=el('dist').valueAsNumber;
+ if(!values.every(Number.isFinite)||!Number.isFinite(d)||d<near){el('msg').textContent='Enter finite pose values and a camera distance of at least 0.1.';return}
+ el('msg').textContent='';
+ const ang=values.slice(0,3).map(x=>x*Math.PI/180),t=values.slice(3),offset=el('order').selectedIndex?rotate(t,ang):t;
+ const world=mesh.vertices.map(p=>add(rotate(p,ang),offset));
+ const basis=[[1,0,0],[0,1,0],[0,0,1]].map(p=>rotate(p,ang));
+ const fmt=x=>Math.abs(x)<.0005?'0.000':x.toFixed(3);
+ el('matrix').textContent='M · column vectors\n'+[0,1,2].map(i=>[...basis.map(v=>v[i]),offset[i]].map(x=>fmt(x).padStart(9)).join('')).concat(['        0        0        0        1']).join('\n');
+ const oblique=p=>[.819152*p[0]+.573576*p[2],-.196175*p[0]+.939693*p[1]+.280167*p[2]];
+ const group=(pts,color,dash)=>({color,dash,points:pts,lines:mesh.edges.map(([a,b])=>[pts[a],pts[b]])});
+ draw('scene',[group(mesh.vertices.map(oblique),'#808279','4 4'),group(world.map(oblique),'#224d83','')]);
+ const perspective=el('mode').selectedIndex===1;
+ const project=([x,y,z])=>{const k=perspective?6/(d-z):1;return [k*x,k*y]};
+ const uv=world.map(p=>p[2]<=d-near?project(p):null);
+ const lines=mesh.edges.map(([a,b])=>clip(world[a],world[b],d)).filter(Boolean).map(pair=>pair.map(project));
+ draw('plane',[{points:uv.filter(Boolean),lines,color:'#224d83'}]);
+ el('rows').innerHTML=world.map((p,i)=>'<tr>'+[i,...p.map(fmt),...(uv[i]?.map(fmt)||['—','—'])].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('');
+ el('formula').textContent=(perspective?'(u, v) = 6 (X′, Y′) / (d − Z′).':'(u, v) = (X′, Y′).')+' Dashes mark vertices outside the near plane. Both views fit independently.';
+}
+el('apply').onclick=()=>{try{
+ const m=JSON.parse(el('data').value);
+ if(!Array.isArray(m.vertices)||!m.vertices.length||!m.vertices.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))throw Error('Each vertex needs three finite numbers.');
+ if(!Array.isArray(m.edges)||!m.edges.every(e=>Array.isArray(e)&&e.length===2&&e.every(i=>Number.isInteger(i)&&i>=0&&i<m.vertices.length)))throw Error('Each edge needs two valid vertex indices.');
+ mesh=m;render();
+}catch(e){el('msg').textContent=e.message}};
+let timer;
+function stop(){clearInterval(timer);timer=null;el('play').textContent='Animate Y rotation'}
+el('play').onclick=()=>{if(timer)return stop();el('play').textContent='Pause rotation';timer=setInterval(()=>{inputs[1].value=(Number(inputs[1].value)+1)%360;render()},50)};
+el('reset').onclick=()=>{stop();inputs.forEach(n=>n.value=0);render()};
+[...inputs,el('dist'),el('order'),el('mode')].forEach(n=>n.oninput=render);
+render();
+</script></html>

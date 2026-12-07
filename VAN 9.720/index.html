@@ -1,0 +1,368 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>P. Sinha paper implementation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#ffffff;color:#222520;font:15px system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:28px 4vw}h1,h2{font-family:Georgia,serif;font-weight:400}h1{font-size:clamp(32px,4vw,48px);border-bottom:2px solid;padding-bottom:12px;margin:16px 0}h2{font-size:22px;margin:0 0 8px}a{color:#224d83}.views,.controls{display:grid;grid-template-columns:1fr 1fr;gap:24px}.controls{display:flex;flex-wrap:wrap;align-items:end;gap:16px;border-block:1px solid #adaea4;padding:15px 0;margin:18px 0}label{display:grid;gap:4px}button,select{font:inherit;color:inherit;background:#ffffff;border:1px solid #a6a89f;padding:6px}button{cursor:pointer}input{accent-color:#224d83}svg{width:100%;background:#ffffff;border:1px solid #bdbfb4}small{display:block;color:#53574e}output{font-variant-numeric:tabular-nums}p{max-width:76ch;line-height:1.5}@media(max-width:680px){.views{grid-template-columns:1fr}}
+#palette{margin:14px 0}#palette small{margin-top:5px}#space{touch-action:none}#space [data-object]{cursor:grab}button[aria-pressed="true"]{background:#224d83;color:white}details{border-top:1px solid #adaea4;padding:12px 0;margin:12px 0}summary{cursor:pointer;font-weight:650}textarea{width:100%;height:100px;display:block;margin:8px 0;font:14px monospace}.scroll{overflow:auto}table{border-collapse:collapse;font:13px monospace}td,th{padding:5px 9px;text-align:right;border-bottom:1px solid #d3d5cc}pre{line-height:1.5}#description:empty{display:none}</style><main><a href="wireframe.html">P. Sinha paper implementation</a><h1>3D objects from 2D cast shadows model</h1>
+<label style="display:inline-flex;align-items:center;margin-bottom:8px"><input id="showWalker" type="checkbox" checked> Show figure</label><div id="palette"><strong>Disk objects</strong> <button id="cone" draggable="true">Cone</button> <button id="cube" draggable="true">Wireframe cube</button> <button id="remove" disabled>Remove selected</button><small id="hint"></small></div><div class="views"><section><h2>Oblique inspection view</h2><svg id="space" viewBox="-200 -130 400 260" aria-label="Oblique view"></svg><small id="legend">Dashed gray = fixed reference pose · Blue = current pose</small></section><section><h2 id="imageTitle">Shadow on screen</h2><svg id="image" viewBox="-200 -130 400 260" aria-label="Orthographic image"></svg><label id="layersLabel">Screen view<select id="layers"><option>Full cast shadow</option><option>Figure alone</option></select></label><output id="coneReading" style="display:block"></output><small id="caption">Horizontal position and height at a fixed scale</small></section></div>
+<div class="controls"><label>Motion<select id="motion"><option>Linear rack · rotating figure</option><option selected>Whole assembly · rotating disk</option></select></label></div>
+<div id="diskControls" class="controls"><label>Figure<select id="figureType"><option>Winged wireframe</option><option selected>Walker</option></select></label><label>Walker support<select id="support"><option>Overhead hanger</option><option>Fixed foot plate</option><option selected>On disk · keep facing screen</option><option>On disk · turn with disk</option></select></label><label>Disk material<select id="material"><option>Clear</option><option>Opaque</option></select></label><label>Disk angle<input type="range" id="disk" min="0" max="360" value="0" step="any"></label><output id="diskRead"></output><label>Disk speed<select id="rpm"><option value="0">Hold disk</option><option value="1">1 rpm</option><option value="3" selected>3 rpm</option><option value="6">6 rpm</option></select></label></div><button id="play">Play cycle</button> <label style="display:inline-flex;align-items:center">Phase <input type="range" id="phase" min="0" max="1" step=".001" value="0"></label>
+<div id="slideControls" class="controls"><label>Actuator stroke (units)<input id="stroke" type="range" min="0" max="2" value="1.4" step=".05"></label><output id="setup"></output></div><p id="description"></p><p><strong id="gapTitle">Ankle-to-ankle distance</strong><br><output id="distance"></output></p>
+<details><summary>Wireframe input</summary><p>Enter local vertices [x, y, z] in inches and edges [start, end]. Indices start at zero. Y points up from the disk. Adding a wireframe selects it in the whole assembly.</p><textarea id="meshInput" aria-label="Wireframe JSON"></textarea><button id="addMesh">Add wireframe to disk</button> <span role="status" id="meshStatus"></span></details>
+<details id="mathPanel" open><summary>Transformation matrix and coordinates</summary><label>Inspect object<select id="inspectObject"></select></label><p id="chain"></p><strong>Local to world · 4 × 4 matrix</strong><pre id="matrix"></pre><p id="projection"></p><div class="scroll"><table><thead><tr><th rowspan="2">Vertex</th><th colspan="3">Local</th><th colspan="3">World</th><th colspan="2">Screen</th></tr><tr><th>x</th><th>y</th><th>z</th><th>X</th><th>Y</th><th>Z</th><th>u</th><th>v</th></tr></thead><tbody id="coords"></tbody></table></div></details></main><script>
+const el=id=>document.getElementById(id), radians=x=>Math.PI*x/180;
+function yaw([x,y,z],a){return [x*Math.cos(a)+z*Math.sin(a),y,z*Math.cos(a)-x*Math.sin(a)]}
+const naturalStanceDepth=0.42;
+function figure(depth,phase,articulated,walker=false){
+ const vertices=[[0,.25,0],[.04,1.13,0],[.07,1.53,0]],edges=[[0,1],[1,2]],ankles=[];
+ function append(parent,point){edges.push([parent,vertices.length]);vertices.push(point);return vertices.length-1}
+ function limb(parent,length,angle){const [x,y,z]=vertices[parent];return append(parent,[x+length*Math.sin(angle),y-length*Math.cos(angle),z])}
+ for(const side of [-1,1]){
+ const swing=articulated?side*Math.sin(phase):0;
+ const hip=append(0,[0,.25,side*depth*(walker?.15:.7)]);
+ const knee=limb(hip,.78,.12+.55*swing);
+ const ankle=limb(knee,.72,-.18+.48*swing-(articulated?.48*Math.max(0,-side*Math.cos(phase)):0));
+ if(walker){vertices[knee][2]=side*depth*.68;vertices[ankle][2]=side*depth*1.25}
+ ankles.push(ankle);
+ const [x,y,z]=vertices[ankle];append(ankle,[x+.22,y-.04,z]);
+ const shoulder=append(1,[.04,1.13,side*depth*(walker?.26:1)]);
+ const elbow=limb(shoulder,.5,-.1-.46*swing);
+ const hand=limb(elbow,.46,.36-.35*swing);
+ if(walker){vertices[elbow][2]=-side*depth*.5;vertices[hand][2]=-side*depth*.95}
+ }
+ return {vertices,edges,ankles};
+}
+function plot(id,points,edges,ghost,onlyPoints,scale=68){
+ const coords=([x,y])=>[x*scale,-y*scale];
+ function lines(v,color,dashed){return edges.map(([a,b])=>{const [x,y]=coords(v[a]),[u,w]=coords(v[b]);return '<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+w+'" stroke="'+color+'" stroke-width="1.6" '+(dashed?'stroke-dasharray="4 4"':'')+'/>'}).join('')}
+ el(id).innerHTML=(ghost?lines(ghost,'#92948b',true):'')+(onlyPoints?'':lines(points,'#224d83',false))+points.map(p=>{const [x,y]=coords(p);return '<circle cx="'+x+'" cy="'+y+'" r="2.9" fill="#224d83"/>'}).join('');
+}
+const pitchRadius=1.05;
+function inspect(p){
+ const [x,y,z]=yaw(p,.63);
+ return [x,.96*y+.28*z];
+}
+function driveDrawing(travel,rotation,scale){
+ const plane=-1.78,teeth=24,pitch=2*Math.PI*pitchRadius/teeth;
+ const screen=p=>{const [x,y]=inspect(p);return [x*scale,-y*scale]};
+ function path(points,color,width,fill='none'){
+  const d=points.map((p,i)=>(i?'L':'M')+screen(p).join(',')).join(' ');
+  return '<path d="'+d+(fill==='none'?'':' Z')+'" fill="'+fill+'" stroke="'+color+'" stroke-width="'+width+'" stroke-linejoin="round"/>';
+ }
+ const axial=(lo,hi,color,width)=>path([[0,lo,0],[0,hi,0]],color,width);
+ let svg=axial(-2.22,plane,'#555c58',5)+axial(-2.22,-2.02,'#8b908b',11);
+ const rim=[];
+ for(let i=0;i<teeth;i++){
+  for(const [fraction,r] of [[-.5,-.047],[-.29,-.047],[-.16,.047],[.16,.047],[.29,-.047]]){
+   const a=rotation+(i+fraction)*2*Math.PI/teeth;
+   rim.push([(pitchRadius+r)*Math.sin(a),plane,(pitchRadius+r)*Math.cos(a)]);
+  }
+ }
+ svg+=path(rim,'#626761',1,'#e3e3d8');
+ for(let i=0;i<4;i++){
+  const a=rotation+i*Math.PI/2;
+  svg+=path([[0,plane,0],[.90*Math.sin(a),plane,.90*Math.cos(a)]],i?'#999d94':'#b75c23',i?1.2:3.5);
+ }
+ const rail=[];
+ for(let i=-6;i<=6;i++){
+  for(const [fraction,offset] of [[-.5,-.055],[-.31,-.055],[-.18,.055],[.18,.055],[.31,-.055],[.5,-.055]]){
+   rail.push([travel+(i+fraction)*pitch,plane,pitchRadius-offset]);
+  }
+ }
+ const left=rail[0][0],right=rail[rail.length-1][0],back=pitchRadius+.18;
+ svg+=path([...rail,[right,plane,back],[left,plane,back]],'#516060',1,'#cad6d3');
+ const rodZ=pitchRadius+.11;
+ svg+=path([[-3.0,plane,rodZ],[left,plane,rodZ]],'#6b7371',3);
+ svg+=path([[-3.65,plane,rodZ],[-3.0,plane,rodZ]],'#495655',9);
+ svg+=axial(plane,.25,'#b75c23',3.4)+axial(.16,.26,'#925022',7);
+ return svg;
+}
+const objects=[];
+let selected=null, pending=null, drag=null;
+const space=el('space');
+const stand={x:-22,z:12};
+function floorPoint(event){
+ const matrix=space.getScreenCTM();
+ const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+ const horizontal=(point.x-205)/5.2, depth=(157-point.y)/(5.2*.45);
+ return [.8*horizontal-.6*depth,0,.6*horizontal+.8*depth];
+}
+function diskPoint(event){return yaw(floorPoint(event),-radians(+el('disk').value))}
+function moveStand(x,z){
+ x=Math.max(-35,Math.min(35,x));z=Math.max(-24,Math.min(19,z));
+ // Closest point on the stand footprint to the disk center.
+ const near=(center,lo,hi)=>Math.max(center+lo,Math.min(0,center+hi));
+ if(Math.hypot(near(x,-12,5.5),near(z,-5.5,5.5))<18.25)return;
+ stand.x=x;stand.z=z;
+}
+function place(object,x,z){
+ const limit=18-(object.radius??(object.type==='cone'?2:2*Math.SQRT2));
+ const factor=Math.min(1,limit/(Math.hypot(x,z)||1));
+ object.x=x*factor;object.z=z*factor;
+}
+function addAt(type,p,extra={}){
+ if(Math.hypot(p[0],p[2])>18)return;
+ stop();
+ const obj={id:objects.reduce((n,o)=>Math.max(n,o.id),0)+1,type,...extra};
+ place(obj,p[0],p[2]);objects.push(obj);selected=obj;pending=null;render();
+}
+for(const type of ['cone','cube']){
+ const button=el(type);
+ button.onclick=()=>{pending=pending===type?null:type;render()};
+ button.ondragstart=e=>{pending=type;e.dataTransfer.setData('text/plain',type);e.dataTransfer.effectAllowed='copy';stop();render()};
+ button.ondragend=()=>{pending=null;render()};
+}
+space.ondragover=e=>{if(pending)e.preventDefault()};
+space.ondrop=e=>{e.preventDefault();if(pending)addAt(pending,diskPoint(e))};
+space.onpointerdown=e=>{
+ if(el('motion').selectedIndex!==1 || e.button!==0)return;
+ const p=diskPoint(e);
+ if(pending){addAt(pending,p);return}
+ if(e.target.closest('[data-stand]')){
+  const [x,,z]=floorPoint(e);selected=null;space.setPointerCapture(e.pointerId);
+  drag={id:e.pointerId,stand:true,dx:stand.x-x,dz:stand.z-z};render();return;
+ }
+ const hit=e.target.closest('[data-object]');
+ selected=hit?objects.find(o=>o.id===Number(hit.dataset.object)):null;
+ if(selected){stop();space.setPointerCapture(e.pointerId);drag={id:e.pointerId,dx:selected.x-p[0],dz:selected.z-p[2]}}
+ render();
+};
+space.onpointermove=e=>{
+ if(!drag||e.pointerId!==drag.id)return;
+ if(drag.stand){const [x,,z]=floorPoint(e);moveStand(x+drag.dx,z+drag.dz);render();return}
+ const p=diskPoint(e);place(selected,p[0]+drag.dx,p[2]+drag.dz);render();
+};
+space.onlostpointercapture=space.onpointercancel=space.onpointerup=()=>{drag=null};
+el('remove').onclick=()=>{if(selected)objects.splice(objects.indexOf(selected),1);selected=null;render()};
+
+const cubeMesh={
+ vertices:Array.from({length:8},(_,i)=>[i&1?2:-2,i&2?4:.01,i&4?2:-2]),
+ edges:Array.from({length:8},(_,i)=>[1,2,4].filter(bit=>!(i&bit)).map(bit=>[i,i|bit])).flat()
+};
+el('meshInput').value=JSON.stringify(cubeMesh);
+function inspectFrame(vertices,transform,project,whole,chain){
+ const target=whole?selected:null;
+ const options=[...(el('showWalker').checked?['<option value="">'+(whole&&el('figureType').selectedIndex===0?'Winged wireframe':'Walker')+'</option>']:[]),...(whole?objects:[]).map(o=>'<option value="'+o.id+'">'+o.type+' '+o.id+'</option>')].join('');
+ const picker=el('inspectObject');
+ if(picker.innerHTML!==options)picker.innerHTML=options;
+ picker.value=target?String(target.id):'';
+ if(!el('mathPanel').open)return;
+ const origin=transform([0,0,0]);
+ const axes=[[1,0,0],[0,1,0],[0,0,1]].map(v=>transform(v).map((n,i)=>n-origin[i]));
+ const fmt=n=>Math.abs(n)<.0005?'0.000':n.toFixed(3);
+ const matrix=origin.map((t,i)=>[...axes.map(axis=>axis[i]),t]).concat([[0,0,0,1]]);
+ el('matrix').textContent=matrix.map(row=>row.map(n=>fmt(n).padStart(9)).join(' ')).join('\n');
+ el('chain').textContent=chain;
+ el('projection').textContent=whole?'Point light L = (0, 9, −32) in. Screen plane Z = 26 in. For world point (X,Y,Z), k = 58/(Z+32), u = kX, v = 9 + k(Y−9).':'Orthographic projection onto XY: u = X, v = Y. Coordinates are in model units.';
+ el('coords').innerHTML=vertices.map((v,i)=>{
+  const w=transform(v);
+  return '<tr><th>'+i+'</th>'+[...v,...w,...project(w)].map(x=>'<td>'+fmt(x)+'</td>').join('')+'</tr>';
+ }).join('');
+}
+el('inspectObject').onchange=e=>{selected=objects.find(o=>String(o.id)===e.target.value)||null;render()};
+el('mathPanel').ontoggle=()=>render();
+el('addMesh').onclick=()=>{
+ try{
+  const m=JSON.parse(el('meshInput').value);
+  if(!Array.isArray(m?.vertices)||!m.vertices.length||!m.vertices.every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)))throw Error('Each vertex needs three finite coordinates.');
+  if(!Array.isArray(m.edges)||!m.edges.length||!m.edges.every(e=>Array.isArray(e)&&e.length===2&&e.every(i=>Number.isInteger(i)&&i>=0&&i<m.vertices.length)))throw Error('Each edge needs two valid zero-based vertex indices.');
+  const radius=m.vertices.reduce((r,[x,y,z])=>Math.max(r,Math.hypot(x,z)),0);
+  if(radius>18||m.vertices.some(v=>v[1]<0))throw Error('Keep vertices above or on the deck (y ≥ 0) and within 18 inches of the local origin in XZ.');
+  el('motion').selectedIndex=1;
+  addAt('wireframe',[-7,0,0],{mesh:m,radius});
+  el('meshStatus').textContent='Added wireframe '+selected.id+'. Drag it on the disk to position it.';
+ }catch(e){el('meshStatus').textContent=e.message}
+};
+
+function assembly(){
+ const disk=radians(+el('disk').value), phase=2*Math.PI*Number(el('phase').value);
+ const stroke=Number(el('stroke').value), travel=stroke*.5*Math.sin(phase);
+ const turn=travel/pitchRadius, mount=0;
+ const winged=el('figureType').selectedIndex===0;
+ const model=winged?{
+  vertices:[[0,0,0],[-.7,0,0],[0,.5,-2],[.7,0,0],[0,-.3,2],[-4,.3,1],[-7,.1,5],[-3,-.2,2.3],[4,.3,1],[7,.1,5],[3,-.2,2.3]],
+  edges:[[1,2],[2,3],[3,4],[4,1],[1,5],[5,6],[6,7],[7,1],[3,8],[8,9],[9,10],[10,3],[0,1],[0,3]],tips:[6,9]
+ }:figure(naturalStanceDepth,0,false,true);
+ const sole=winged?0:model.vertices[model.ankles[0]+1][1];
+ const light=[0,9,-32], screenZ=26;
+ const onDeck=p=>yaw(p,disk);
+ const rides=!winged&&el('support').selectedIndex>=2;
+ const stabilized=rides&&el('support').selectedIndex===2;
+ const base=rides?onDeck([6,0,0]):[stand.x,0,stand.z];
+ const baseYaw=rides&&!stabilized?disk:0;
+ const atWalker=p=>yaw(p,baseYaw).map((v,i)=>v+base[i]);
+ const local=p=>atWalker(yaw(p,turn));
+ const walkerLocal=winged?model.vertices:model.vertices.map(([x,y,z])=>[4*x,4*(y-sole),4*z]);
+ const birdFrame=([x,y,z])=>atWalker(yaw([x,y+10,z],mount));
+ const pitch=([x,y,z])=>[x,y*Math.cos(turn)-z*Math.sin(turn),y*Math.sin(turn)+z*Math.cos(turn)];
+ const mountWalker=winged?p=>birdFrame(pitch(p)):([x,y,z])=>local(yaw([x,y+3,z],mount));
+ const walker=walkerLocal.map(mountWalker);
+ const project=([x,y,z])=>{const k=(screenZ-light[2])/(z-light[2]);return [k*x,light[1]+k*(y-light[1])]};
+ const view=([x,y,z])=>[205+5.2*(.80*x+.60*z),157-5.2*(.89*y+.45*(-.60*x+.80*z))];
+ if(!selected&&el('showWalker').checked)inspectFrame(walkerLocal,mountWalker,project,true,winged?'M = T(stand X,10,stand Z) · Rᵧ(mount) · Rₓ(drive). Both wings and the body share this rigid transform. Local coordinates are inches.':'Column vectors in inches. M = T('+base[0].toFixed(2)+',0,'+base[2].toFixed(2)+') · Rᵧ('+ (baseYaw*180/Math.PI).toFixed(1)+'° + drive + mount) · T(0,3,0). Local Y is measured from the soles. Apply the rightmost operation first.');
+ const shadowView=p=>{const [x,y]=project(p);return [200+5*x,161-5*y]};
+ function path(points,ink,width,fill='none'){
+  return '<path d="'+points.map((v,i)=>(i?'L':'M')+v.join(',')).join(' ')+(fill==='none'?'':'Z')+'" stroke="'+ink+'" stroke-width="'+width+'" fill="'+fill+'" stroke-linejoin="round" stroke-linecap="round"/>';
+ }
+ const parts=[];
+ function part(points,ink,width,fill='none',casts=true){parts.push({points,ink,width,fill,casts})}
+ const ring=(r,y,n=80)=>Array.from({length:n},(_,i)=>[r*Math.sin(2*Math.PI*i/n),y,r*Math.cos(2*Math.PI*i/n)]);
+ function cylinder(r,bottom,top,map,fill){
+  const low=ring(r,bottom,40).map(map),high=ring(r,top,40).map(map);
+  part(high,'#727970',.6,fill);
+  for(let i=0;i<40;i++){const j=(i+1)%40;part([low[i],low[j],high[j],high[i]],fill,.4,fill)}
+ }
+ const fixed=p=>p;
+ cylinder(1.25,-4,-2.4,fixed,'#89938f');cylinder(1.25,-2.4,-.8,onDeck,'#507d86');
+ part([[-13,-4,0],[0,-4,0]],'#4f5854',1.6);
+ const deckStart=parts.length, clear=el('material').selectedIndex===0;
+ cylinder(18,-.8,0,onDeck,'#d8dacf');
+ const deckEnd=parts.length;
+ for(const p of parts.slice(deckStart,deckEnd))p.casts=!clear;
+ part([[0,.04,0],[0,.04,17]].map(onDeck),'#9da99b',1,'none',false);
+ if(stabilized){
+  // Equal pulleys joined by an open belt retain the same world orientation.
+  const r=.8, height=.35;
+  cylinder(r,.12,height,fixed,'#84836f');
+  cylinder(r,.12,height,atWalker,'#84836f');
+  for(const z of [-r,r])part([[0,height,z],[6,height,z]].map(onDeck),'#454f4a',1.3);
+  part([[0,height+.02,0],[r,height+.02,0]].map(atWalker),'#ad622e',1.4);
+ }
+ const standStart=parts.length;
+ const hanging=winged||el('support').selectedIndex===0;
+ const gearY=hanging?20:rides?1.8:1.25, bracketY=gearY-1.25;
+ if(winged){
+  // Rack travel along Z turns the pinion on the horizontal X axle.
+  const r=pitchRadius;
+  part([[-2,0,0],[2,0,0]].map(birdFrame),'#ac663a',2.3);
+  part([[2,0,0],[2,6,0],[2,6,-8],[2,r,-8]].map(birdFrame),'#797562',1.5);
+  const gear=ring(r,0,32).map(([x,,z])=>birdFrame([2.1,x,z]));
+  part(gear,'#796745',.7,'#ddc8a3');
+  part([[2.1,0,0],pitch([2.1,r,0])].map(birdFrame),'#a65529',1.5);
+  part([[2.1,r,-9],[2.1,r,-6]].map(birdFrame),'#465650',4);
+  part([[2.1,r,-6],[2.1,r,travel-2]].map(birdFrame),'#737e79',1.4);
+  part([[2.1,r,travel-2],[2.1,r,travel+2]].map(birdFrame),'#516360',2.5);
+ }else{
+ part([[-12,bracketY,-5.5],[5.5,bracketY,-5.5],[5.5,bracketY,5.5],[-12,bracketY,5.5]].map(atWalker),'#776951',.9,'#e3d8c3');
+ part([[-12,bracketY+.1,1.14],[-11,gearY,1.14]].map(atWalker),'#465650',1);
+
+ // Rack tangent to the pinion at positive local Z. Both use inches.
+
+ cylinder(pitchRadius,gearY-.35,gearY,local,'#a49882');
+ part([[0,gearY+.02,0],[0,gearY+.02,pitchRadius]].map(local),'#ac5828',2);
+ part([[-2.3+travel,gearY,1.14],[2.3+travel,gearY,1.14]].map(atWalker),'#516360',3);
+ part([[-7,gearY,1.14],[-2.3+travel,gearY,1.14]].map(atWalker),'#737e79',1.8);
+ part([[-11,gearY,1.14],[-7,gearY,1.14]].map(atWalker),'#465650',5);
+ if(hanging){
+  const head=walker[2];
+  const collar=atWalker([0,head[1]+.6,0]);
+  part([atWalker([0,gearY,0]),collar,head],'#a66032',1.5);
+ }else{
+ part([[0,.2,0],[0,3,0]].map(atWalker),'#a66032',2.6);
+ cylinder(5.1,2.65,3,local,'#dfc9a7');
+ part([[0,3.02,0],[0,3.02,4.95]].map(local),'#ad622e',1.6);
+ }
+ }
+ if(el('showWalker').checked)for(const [a,b] of model.edges){part([walker[a],walker[b]],'#224d83',1.9);parts[parts.length-1].figure=true}
+ for(const piece of parts.slice(standStart))piece.stand=!rides;
+ for(const obj of objects){
+  const start=parts.length;
+  const map=([x,y,z])=>onDeck([x+obj.x,y,z+obj.z]);
+  const ink=obj===selected?'#a14c23':'#385d53';
+  let vertices;
+  if(obj.type==='cone'){
+   vertices=[...ring(2,.01,24),[0,6,0]];
+   const points=vertices.map(map);
+   if(obj===selected){
+    const xs=points.map(p=>project(p)[0]);
+    const width=Math.max(...xs)-Math.min(...xs);
+    const depth=map([0,0,0])[2]-light[2];
+    el('coneReading').textContent='Cone '+obj.id+' · Axial depth '+depth.toFixed(2)+' in · Projected width '+width.toFixed(2)+' in';
+   }
+   for(let i=0;i<24;i++)part([points[i],points[(i+1)%24],points[24]],ink,.4,ink);
+  }else{
+   const mesh=obj.mesh??cubeMesh;
+   vertices=mesh.vertices;
+   const points=vertices.map(map);
+   for(const [i,j] of mesh.edges)part([points[i],points[j]],ink,1.6);
+  }
+  if(obj===selected)inspectFrame(vertices,map,project,true,'Column vectors in inches. M = Rᵧ(disk) · T('+obj.x.toFixed(3)+', 0, '+obj.z.toFixed(3)+'). Place the object on the deck, then rotate it with the disk.');
+  for(const piece of parts.slice(start))piece.object=obj;
+ }
+ const isolated=el('layers').selectedIndex===1;
+ const shadow=parts.filter(p=>p.casts&&(!isolated||p.figure)).map(p=>path(p.points.map(shadowView),'#343d39',p.width,p.fill==='none'?'none':'#343d39')).join('');
+ const edge=[[-40,-19,screenZ],[40,-19,screenZ],[40,32,screenZ],[-40,32,screenZ]];
+ let scene=path(edge.map(view),'#bdc3b7',.75,'#ffffff');
+ const head=walker[2],[u,v]=project(head);
+ if(el('showWalker').checked)scene+=path([light,head,[u,v,screenZ]].map(view),'#dbbc75',1);
+ // Paint far geometry first for the oblique inspection view.
+ const depth=p=>p.points.reduce((a,[x,y,z])=>a+(.6*x*.89+.45*y-.8*z*.89),0)/p.points.length;
+ const paint=group=>group.sort((a,b)=>depth(a)-depth(b)).map(p=>{
+  const shape=path(p.points.map(view),p.ink,p.width,p.fill);
+  if(p.stand)return '<g data-stand="1" style="cursor:grab">'+(p.fill==='none'?path(p.points.map(view),'transparent',6):'')+shape+'</g>';
+  if(!p.object)return shape;
+  const target=p.fill==='none'?path(p.points.map(view),'transparent',7):'';
+  return '<g data-object="'+p.object.id+'">'+target+shape+'</g>';
+ }).join('');
+ scene+=paint(parts.slice(0,deckStart));
+ const deck=paint(parts.slice(deckStart+1,deckEnd))+paint([parts[deckStart]]);
+ scene+='<g opacity="'+(clear?.24:1)+'">'+deck+'</g>';
+ scene+=paint(parts.slice(deckEnd));
+ const [lx,ly]=view(light);
+ scene+='<circle cx="'+lx+'" cy="'+ly+'" r="4" fill="#eaba54" stroke="#956f24"/>';
+ function label(point,dx,dy,name){const [x,y]=view(point);return path([[x,y],[x+dx,y+dy]],'#727970',.7)+'<text x="'+(x+dx+(dx<0?-2:2))+'" y="'+(y+dy+2)+'" text-anchor="'+(dx<0?'end':'start')+'" font-size="8" fill="#38413d">'+name+'</text>'}
+ scene+=label(light,-10,10,'Fixed light')+(clear?label([0,-3.1,0],-28,32,'Slip ring'):'')+label(winged?birdFrame([2.1,pitchRadius,-8]):atWalker([-9,gearY,1.14]),-19,-15,'Actuator')+label(winged?birdFrame([2,0,0]):atWalker([0,hanging?17:2.8,0]),20,15,winged?'Wing pivot':hanging?'Twisting hanger':rides?'On-disk walker':'Fixed walker mount')+label([12,22,26],-12,7,'Fixed screen');
+ el('space').setAttribute('viewBox','0 -60 440 306');el('space').innerHTML=scene;
+ el('image').setAttribute('viewBox','0 0 400 260');el('image').innerHTML=shadow;
+ el('legend').textContent='Blue wire · '+(hanging?'Overhead hanger':'Tan foot plate')+' · '+(clear?'Clear':'Opaque')+' 36-inch disk';
+ el('imageTitle').textContent='Fixed screen';el('caption').textContent=isolated?'Figure silhouette only. Hardware and other objects are hidden in this comparison.':'All modeled objects cast their shadows here.';
+ el('description').textContent=winged?'Both wingtips sweep back from the horizontal pivot. The rack rocks the whole wireframe, raising and lowering both tip shadows together. Drag the bird or bracket to position it.':stabilized?'':rides?'The mount turns with the disk. Compare this shadow with the screen-facing mount.':hanging?'A fixed overhead bracket carries the actuator. The rack twists a rigid rod attached to the top of the walker. Drag the walker or bracket to reposition them.':'Drag the walker or its tan base to position the fixed mount beside the disk. Its actuator rocks the feet while the disk turns independently. The base stays clear of the disk.';
+ el('setup').textContent='Rack stroke '+stroke.toFixed(2)+' in · Drive angle '+(turn*180/Math.PI).toFixed(1)+'°';
+ el('diskRead').textContent=Math.round(+el('disk').value)+'°';
+ const [a,b]=winged?model.tips:model.ankles, A=project(walker[a]),B=project(walker[b]);
+ el('distance').textContent='3D: '+Math.hypot(...walker[a].map((x,i)=>x-walker[b][i])).toFixed(2)+' in · Screen: '+Math.hypot(A[0]-B[0],A[1]-B[1]).toFixed(2)+' in';
+}
+function render(){
+ el('coneReading').textContent='';
+ const whole=el('motion').selectedIndex===1, visible=el('showWalker').checked;
+ el('layersLabel').hidden=!whole;
+ const bird=whole&&el('figureType').selectedIndex===0;
+ el('gapTitle').textContent=bird?'Wingtip-to-wingtip distance':'Ankle-to-ankle distance';
+ el('support').parentElement.style.display=bird?'none':'grid';
+ if(whole&&!visible&&!selected&&objects.length)selected=objects[0];
+ el('mathPanel').hidden=!visible&&(!whole||!objects.length);
+ el('distance').parentElement.hidden=!visible;
+ el('diskControls').style.display=whole?'flex':'none';
+ el('palette').hidden=!whole;
+ for(const type of ['cone','cube'])el(type).setAttribute('aria-pressed',String(type===pending));
+ el('remove').disabled=!selected;
+ el('hint').textContent=pending?'Tap the disk to place the '+(pending==='cube'?'wireframe cube':'cone')+'.':'Drag a shape onto the disk, or select a shape and tap to place it. Off-disk mounts can also be dragged.';
+ if(whole){assembly();return}
+ pending=null;
+ el('space').setAttribute('viewBox','-200 -106 400 260');
+ el('image').setAttribute('viewBox','-200 -130 400 260');
+ const pose=figure(naturalStanceDepth,0,false,true);
+ const shift=Number(el('stroke').value)*.5*Math.sin(+el('phase').value*2*Math.PI);
+ const ref=pose.vertices;
+ const rackMap=p=>yaw(p,shift/pitchRadius);
+ const world=pose.vertices.map(rackMap);
+ inspectFrame(pose.vertices,rackMap,p=>p.slice(0,2),false,'Column vectors in model units. M = Rᵧ(rack travel / pinion radius) · Rᵧ(mount). The rotation axis passes through the pelvis.');
+ plot('space',visible?world.map(inspect):[],visible?pose.edges:[],visible?ref.map(inspect):null,false,58);
+ el('space').insertAdjacentHTML('afterbegin',driveDrawing(shift,shift/pitchRadius,58));
+ plot('image',visible?world:[],visible?pose.edges:[],null,false);
+ el('imageTitle').textContent='Orthographic image';
+ el('caption').textContent='Horizontal position and height at a fixed scale';
+ el('legend').textContent='Orange shaft and spoke rotate with the blue walker. Dashed gray shows the mid-stroke pose.';
+ el('setup').textContent='Rack position '+shift.toFixed(2)+' · Pivot angle '+(shift/pitchRadius*180/Math.PI).toFixed(1)+'°';
+ const [a,b]=pose.ankles, delta=world[a].map((x,i)=>x-world[b][i]);
+ el('distance').textContent='3D: '+Math.hypot(...delta).toFixed(3)+' units · Image: '+Math.hypot(...delta.slice(0,2)).toFixed(3)+' units';
+ el('description').textContent='The linear rack turns the rigid walker about its vertical axis.';
+}
+let frame=null,last;
+function stop(){cancelAnimationFrame(frame);frame=null;el('play').textContent='Play cycle'}
+function tick(now){if(el('motion').selectedIndex===1)el('disk').value=(Number(el('disk').value)+(now-last)*Number(el('rpm').value)*.006)%360;el('phase').value=(Number(el('phase').value)+(now-last)/2200)%1;last=now;render();frame=requestAnimationFrame(tick)}
+function play(){last=performance.now();el('play').textContent='Pause';frame=requestAnimationFrame(tick)}
+el('play').onclick=()=>frame===null?play():stop();
+el('phase').oninput=()=>{stop();render()};
+for(const id of ['motion','stroke','disk','rpm','material','figureType','support','layers','showWalker'])el(id).oninput=render;
+addAt('cone',[-12,0,0]);
+play();
+</script></html>
