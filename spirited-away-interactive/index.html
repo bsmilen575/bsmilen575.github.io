@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151525">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='9' fill='%23b53827'/%3E%3Ctext x='6' y='33' font-size='32' fill='%23ffecac'%3E湯%3C/text%3E%3C/svg%3E">
+<title>Spirited Away interactive</title>
+<link rel="preload" as="font" href="assets/brush.ttf" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="street">
+  <canvas id="view" tabindex="0" aria-label="Explore Spirited Away interactive. Use up and down to walk, left and right to turn, or drag to look and scroll to walk."></canvas>
+  <div class="vignette"></div>
+  <div id="loading" role="status"><span class="seal" lang="ja">湯</span><span id="loadText">Lighting the lanterns…</span></div>
+  <div class="brand chrome"><span class="seal" lang="ja">湯</span><h1>Spirited Away <small>interactive</small></h1></div>
+  <button id="leave" class="chrome" hidden><svg viewBox="0 0 24 24"><path d="M10 5V3h10v18H10v-2M15 12H3m5-5-5 5 5 5"/></svg><span>Outside</span></button>
+  <div id="veil" aria-hidden="true"></div>
+  <button id="action" class="chrome" hidden><kbd>E</kbd><span></span></button>
+  <nav class="chrome" aria-label="World controls">
+    <button id="map" aria-label="Open map" title="Map (M)">
+      <svg viewBox="0 0 24 24"><path d="M3 5.2 9 3l6 2.2L21 3v15.8L15 21l-6-2.2L3 21zM9 3v15.8M15 5.2V21"/></svg>
+    </button>
+    <button id="audio" aria-label="Turn sound on" title="Turn sound on" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4.5v15L7 15H3z"/><path class="off" d="m16.5 9.5 5 5m0-5-5 5"/><path class="on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
+    </button>
+    <button id="fullscreen" aria-label="Enter fullscreen" title="Fullscreen (F)">
+      <svg viewBox="0 0 24 24"><path class="off" d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/><path class="on" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></svg>
+    </button>
+  </nav>
+  <div id="hint" class="chrome">
+    <div><span class="keys"><kbd>↑</kbd><kbd>↓</kbd></span>Walk</div><i></i>
+    <div><span class="keys"><kbd>←</kbd><kbd>→</kbd></span>Turn</div><i></i>
+    <div><svg viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="6.5"/><path d="M12 6v4"/></svg>Drag to look</div><i></i>
+    <div>Scroll to walk</div><i></i><div><kbd>E</kbd>Interact</div>
+  </div>
+  <div id="touchHint" class="chrome">Use the pad to walk · Drag to look</div>
+  <div id="pad" class="chrome"><div id="knob"></div></div>
+  <button id="help" class="chrome" title="Controls (?)" aria-label="Show controls">
+    <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.4h8"/></svg>
+  </button>
+  <div id="notice" role="status"></div>
+  <dialog id="conversation" aria-labelledby="speaker">
+    <header><div id="portrait"><img alt=""></div><div><h2 id="speaker"></h2><span id="mode"></span></div>
+      <button id="dismiss" aria-label="End conversation" title="End conversation"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div id="messages" role="log" aria-live="polite"></div>
+    <div id="replies"></div>
+    <form id="say" hidden><input id="words" maxlength="600" placeholder="Say something…" autocomplete="off" aria-label="Message">
+      <button aria-label="Send" type="submit"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+    </form>
+  </dialog>
+  <dialog id="guide">
+    <form method="dialog"><button aria-label="Close" title="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+    <section id="mapContent">
+      <h2>Street map</h2>
+      <canvas id="plan" width="640" height="640" aria-label="Your position and the walking routes"></canvas>
+      <div id="stops"></div>
+    </section>
+    <section id="controls">
+      <h2>How to explore</h2>
+      <dl>
+        <dt>Walk</dt><dd>↑ ↓ or W S</dd>
+        <dt>Turn</dt><dd>← →</dd>
+        <dt>Step sideways</dt><dd>A D</dd>
+        <dt>Look up or down</dt><dd>Page Up / Down</dd>
+        <dt>Enter or talk</dt><dd>E</dd>
+        <dt>Leave a room</dt><dd>Esc</dd>
+        <dt>Return to start</dt><dd>R</dd>
+        <dt>Street map</dt><dd>M</dd>
+        <dt>Hide or show controls</dt><dd>H</dd>
+      </dl>
+      <p>Drag to look around. Slide two fingers up or down on your trackpad to walk, or sideways to turn. Click the street to walk to a spot.</p>
+      <p class="mobileHelp">Drag the thumb pad to walk. Swipe elsewhere to look around, or tap a spot on the street to walk there.</p>
+      <p>Walk through the entrances with red mats or select a shopfront. Cross the red bridge to reach the bathhouse. Select a character to talk.</p>
+      <button class="reset">Return to start</button>
+    </section>
+  </dialog>
+</main>
+<audio id="night" preload="none" src="assets/night.mp3" loop></audio>
+<script src="app.js" defer></script>
+</body>
+</html>
