@@ -2,6 +2,15 @@
   "computer science": {
     "multi-agent systems": [
       {
+        "title": "AgentMixerBench: Characterizing Privacy-Utility Tradeoffs in Open-Ended Multi-Agent Ecosystems",
+        "author": "Jasper Burns et al. · 2026",
+        "url": "https://arxiv.org/abs/2612.06945",
+        "kind": "paper",
+        "detail": "",
+        "published": "2026-12-04",
+        "date_basis": "arXiv submission"
+      },
+      {
         "title": "GlossoGen: Emergent Language in Complex Multi-Agent LLM Interactions",
         "author": "Elias Stengel-Eskin et al. · 2026",
         "url": "https://arxiv.org/abs/2609.01491",
@@ -148,6 +157,15 @@
       }
     ],
     "social psychology": [
+      {
+        "title": "The Moral Machine experiment",
+        "author": "Edmond Awad et al. · Nature · 2018",
+        "url": "https://www.nature.com/articles/s41586-018-0637-6",
+        "kind": "paper",
+        "detail": "",
+        "published": "2018-10-24",
+        "date_basis": "publication"
+      },
       {
         "title": "What drives people to extremism?",
         "author": "Arie Kruglanski & Sophia Moskalenko · Speaking of Psychology, episode 330",
