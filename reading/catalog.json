@@ -1,6 +1,6 @@
 {
   "computer science": {
-    "multi-agent systems & emergent language": [
+    "multi-agent systems": [
       {
         "title": "GlossoGen: Emergent Language in Complex Multi-Agent LLM Interactions",
         "author": "Elias Stengel-Eskin et al. · 2026",
@@ -20,7 +20,7 @@
         "date_basis": "publication"
       }
     ],
-    "neural representations & interpretability": [
+    "neural networks": [
       {
         "title": "Proving and Improving the Platonic Representation Hypothesis with JEPAs",
         "author": "Randall Balestriero & Yann LeCun · 2026",
@@ -96,7 +96,7 @@
         "date_basis": "publication"
       }
     ],
-    "information theory & entropy": [
+    "information theory": [
       {
         "title": "Prediction and Entropy of Printed English",
         "author": "Claude E. Shannon · 1951",
@@ -118,7 +118,7 @@
     ]
   },
   "mind & behavior": {
-    "memory, dreaming & consciousness": [
+    "cognitive science": [
       {
         "title": "New strategies for the cognitive science of dreaming",
         "author": "Remington Mallett et al. · 2024",
@@ -147,7 +147,7 @@
         "date_basis": "first English-language publication"
       }
     ],
-    "psychology of extremism": [
+    "social psychology": [
       {
         "title": "What drives people to extremism?",
         "author": "Arie Kruglanski & Sophia Moskalenko · Speaking of Psychology, episode 330",
@@ -160,7 +160,7 @@
     ]
   },
   "literature": {
-    "science fiction": [
+    "novels": [
       {
         "title": "Death’s End",
         "author": "Cixin Liu",
@@ -189,17 +189,6 @@
         "date_basis": "first English-language publication"
       },
       {
-        "title": "Contact",
-        "author": "Carl Sagan",
-        "url": "https://www.simonandschuster.net/books/Contact/Carl-Sagan/9781501197987",
-        "kind": "book",
-        "detail": "",
-        "published": "1985",
-        "date_basis": "first English-language publication"
-      }
-    ],
-    "surrealism & magical realism": [
-      {
         "title": "1Q84",
         "author": "Haruki Murakami",
         "url": "https://www.penguinrandomhouse.com/books/118711/1q84-by-haruki-murakami/",
@@ -218,15 +207,6 @@
         "date_basis": "first English-language publication"
       },
       {
-        "title": "The Elephant Vanishes",
-        "author": "Haruki Murakami",
-        "url": "https://www.penguinrandomhouse.com/books/118726/the-elephant-vanishes-by-haruki-murakami/",
-        "kind": "book",
-        "detail": "",
-        "published": "1993",
-        "date_basis": "first English-language publication"
-      },
-      {
         "title": "Hard-Boiled Wonderland and the End of the World",
         "author": "Haruki Murakami",
         "url": "https://www.penguinrandomhouse.com/books/118717/hard-boiled-wonderland-and-the-end-of-the-world-by-haruki-murakami/",
@@ -242,6 +222,26 @@
         "kind": "book",
         "detail": "",
         "published": "1988",
+        "date_basis": "first English-language publication"
+      },
+      {
+        "title": "Contact",
+        "author": "Carl Sagan",
+        "url": "https://www.simonandschuster.net/books/Contact/Carl-Sagan/9781501197987",
+        "kind": "book",
+        "detail": "",
+        "published": "1985",
+        "date_basis": "first English-language publication"
+      }
+    ],
+    "short stories": [
+      {
+        "title": "The Elephant Vanishes",
+        "author": "Haruki Murakami",
+        "url": "https://www.penguinrandomhouse.com/books/118726/the-elephant-vanishes-by-haruki-murakami/",
+        "kind": "book",
+        "detail": "",
+        "published": "1993",
         "date_basis": "first English-language publication"
       }
     ],
